@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+#include "kaanapali-oneplus-infiniti-common.dts"
+
+// Build a headless USB probe. No dependency on a display buffer left by ABL.
+&framebuffer { status = "disabled"; };
+&mdss { status = "disabled"; };
+&mdss_dsi0_phy { status = "disabled"; };
+&spi19 { status = "disabled"; };
+&ufs_mem_hc { status = "disabled"; };
+&ufs_mem_phy { status = "disabled"; };
+&remoteproc_mpss { status = "disabled"; };
+&remoteproc_adsp { status = "disabled"; };
+&remoteproc_cdsp { status = "disabled"; };
+&remoteproc_soccp { status = "disabled"; };
+&ipa { status = "disabled"; };
+&gpu { status = "disabled"; };
+&gmu { status = "disabled"; };
+&iris { status = "disabled"; };
+&pcie0 { status = "disabled"; };
+&pcie0_phy { status = "disabled"; };
+&uart18 { status = "disabled"; };
+&{/wcn7850-pmu} { status = "disabled"; };
+
+&usb {
+	/delete-property/ usb-role-switch;
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+};
+
+&i2c0 { status = "disabled"; };
+&i2c21 { status = "disabled"; };
+&pmih0108_haptics { status = "disabled"; };
+&pmh0101_flash { status = "disabled"; };

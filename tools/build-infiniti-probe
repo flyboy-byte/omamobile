@@ -1,0 +1,80 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Usage: tools/build-infiniti-probe KERNEL_DIR NEW_OUT [--config-only|STATIC_ARM64_BUSYBOX]
+# No phone access. Build the CPH2749 DTB and optionally an Image with a RAM init.
+set -euo pipefail
+die() { echo "infiniti: $*" >&2; exit 1; }
+(( $# == 2 || $# == 3 )) || die "expected KERNEL_DIR NEW_OUT [--config-only|STATIC_ARM64_BUSYBOX]"
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+dev=$root/device/infiniti
+src=$(realpath -- "$1")
+out=$(realpath -m -- "$2")
+pin=3502af364a419e9a529d1828f4fce54741fe805a
+[[ $(git -C "$src" rev-parse HEAD) == "$pin" ]] || die "expected kernel $pin"
+[[ -z $(git -C "$src" status --porcelain --untracked-files=normal) ]] || die "use a clean kernel checkout"
+[[ $out != "$src"/* ]] || die "build outside the kernel checkout"
+mkdir -- "$out"
+qcom=$src/arch/arm64/boot/dts/qcom
+compile() {
+    cpp -nostdinc -I "$src/scripts/dtc/include-prefixes" -I "$qcom" -undef \
+        -D__DTS__ -x assembler-with-cpp "$1" |
+        dtc -@ -I dts -O dtb -o "$2"
+}
+compile "$dev/probe.dts" "$out/base.dtb"
+compile "$qcom/kaanapali-oneplus-infiniti-global.dtso" "$out/global.dtbo"
+# Root metadata on a plugin is not propagated by fdtoverlay.
+[[ $(fdtget -t u "$out/global.dtbo" / oplus,project-id) == 24863 ]] || die "wrong project"
+dtb=$out/infiniti-m1.dtb
+fdtoverlay -i "$out/base.dtb" -o "$dtb" "$out/global.dtbo"
+get() { fdtget "$dtb" "$@"; }
+node() { get /__symbols__ "$1"; }
+[[ $(get / compatible) == 'oneplus,infiniti qcom,kaanapali' ]] || die "wrong board"
+[[ $(get "$(node mdss_dsi0)/panel@0" compatible) == oneplus,aa601-p-7-a0020 ]] || die "wrong panel"
+for label in ufs_mem_hc ufs_mem_phy remoteproc_mpss remoteproc_soccp remoteproc_adsp \
+    remoteproc_cdsp ipa gpu gmu iris mdss framebuffer pcie0 pcie0_phy uart18 spi19 \
+    i2c0 i2c21 pmih0108_haptics pmh0101_flash; do
+    [[ $(get "$(node "$label")" status) == disabled ]] || die "$label must be disabled"
+done
+for label in usb usb_hsphy usb_dp_qmpphy pmih0108_e1_eusb2_repeater; do
+    [[ $(get "$(node "$label")" status) == okay ]] || die "$label must be enabled"
+done
+[[ $(get "$(node usb)" dr_mode) == peripheral ]] || die "wrong USB role"
+echo "CPH2749 project 24863, AA601, USB peripheral, UFS disabled: $dtb"
+(( $# == 3 )) || exit 0
+
+if [[ $3 == --config-only ]]; then
+    cd "$src"
+    kmake() { make ARCH=arm64 CROSS_COMPILE="$src/scripts/dummy-tools/" O="$out" "$@"; }
+else
+    kmake() { make ARCH=arm64 LLVM=1 O="$out" "$@"; }
+    bb=$(realpath -- "$3")
+    export LC_ALL=C
+    [[ -f $bb && -x $bb ]] || die "expected an executable static BusyBox"
+    headers=$(readelf -hl "$bb")
+    [[ $headers == *AArch64* && $headers != *INTERP* ]] || die "expected static AArch64 BusyBox"
+    [[ $bb$dev$out$src != *[[:space:]]* ]] || die "kernel build paths must not contain whitespace"
+cat > "$out/ram.list" <<LIST
+dir /bin 0755 0 0
+dir /dev 0755 0 0
+dir /sys 0755 0 0
+nod /dev/console 0600 0 0 c 5 1
+file /bin/busybox $bb 0755 0 0
+file /init $dev/init 0755 0 0
+LIST
+    cd "$src"
+fi
+kmake defconfig
+scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
+    "$root/kernel/configs/omamobile.config" "$dev/kernel.config"
+if [[ $3 != --config-only ]]; then
+    scripts/config --file "$out/.config" --set-str INITRAMFS_SOURCE "$out/ram.list"
+fi
+kmake olddefconfig
+while IFS= read -r option; do
+    case $option in
+        CONFIG_*=*|'# CONFIG_'*' is not set') grep -Fxq "$option" "$out/.config" || die "unmet: $option" ;;
+    esac
+done < "$dev/kernel.config"
+[[ $3 != --config-only ]] || exit 0
+kmake -j"${JOBS:-4}" W=1 Image.gz
+echo "Unpackaged kernel and DTB only. No ABL boot path verified."

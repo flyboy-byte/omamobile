@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# No hardware. Optional pinned kernel checkout exercises the actual DT and Kconfig.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+src=${1:+$(realpath -- "$1")}
+cd "$here"
+bash -n tools/build-infiniti-probe
+sh -n device/infiniti/init
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export DEVICE=infiniti
+refuses() {
+    local result
+    if result=$("$@" 2>&1) || [[ $result != *BOOT_METHOD=ram-only* ]]; then
+        echo "unexpected result from $*: $result" >&2
+        exit 1
+    fi
+}
+for cmd in images flash push initramfs; do
+    refuses bin/omamobile "$cmd"
+done
+refuses bin/omamobile initramfs-config "$tmp/config"
+refuses tools/install-phone --device infiniti
+echo 'ok - no persistent image or installation path'
+if [[ -n $src ]]; then
+    tools/build-infiniti-probe "$src" "$tmp/build" --config-only
+    grep -Fxq 'CONFIG_PHY_QCOM_QMP_COMBO=y' "$tmp/build/.config"
+    if tools/build-infiniti-probe "$src" "$tmp/build" 2>/dev/null; then
+        echo 'accepted an existing output directory' >&2
+        exit 1
+    fi
+    echo 'ok - CPH2749 DT and arm64 Kconfig (dummy tools only)'
+fi

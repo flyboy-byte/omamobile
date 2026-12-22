@@ -1,0 +1,29 @@
+#!/bin/busybox sh
+# SPDX-License-Identifier: MIT
+# Built-in RAM probe only. No shell on USB, network, storage or slot services.
+set -eu
+bb=/bin/busybox
+$bb mount -t devtmpfs devtmpfs /dev
+$bb mount -t sysfs sysfs /sys
+$bb mount -t configfs configfs /sys/kernel/config
+cd /sys/kernel/config/usb_gadget
+$bb mkdir probe
+cd probe
+echo 0x1d6b > idVendor
+echo 0x0104 > idProduct
+$bb mkdir strings/0x409 configs/c.1 functions/acm.usb0
+echo Omamobile > strings/0x409/manufacturer
+echo 'infiniti M1 RAM probe' > strings/0x409/product
+$bb ln -s functions/acm.usb0 configs/c.1/
+while :; do
+    set -- /sys/class/udc/*
+    if [ "$#" = 1 ] && [ -e "$1" ]; then
+        echo "${1##*/}" > UDC
+        break
+    fi
+    $bb sleep 1
+done
+while :; do
+    echo 'Omamobile infiniti M1 reached init' > /dev/ttyGS0 || :
+    $bb sleep 2
+done
