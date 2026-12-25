@@ -17,7 +17,8 @@ ColumnLayout {
         sound: qsTr("Sound"), soundroutes: qsTr("Sound outputs and inputs"), modem: qsTr("Modem"), phone: qsTr("Calls and texts"), data: qsTr("Mobile data") })
     function title(id) { return titles[id] || id }
     function detail(s) {
-        const again = s.restarts > 0 ? qsTr("restarted by itself %1 times").arg(s.restarts) : ""
+        const again = s.restarts === 1 ? qsTr("restarted by itself once")
+            : s.restarts > 1 ? qsTr("restarted by itself %1 times").arg(s.restarts) : ""
         if (s.state === "ok") return again ? qsTr("Running, %1").arg(again) : qsTr("Running")
         if (s.state === "busy") return qsTr("Starting or stopping")
         if (s.state === "off") return qsTr("Off")

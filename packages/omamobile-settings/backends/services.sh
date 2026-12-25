@@ -6,7 +6,8 @@
 #                          did not come up. Only a service that is down is started: a running one is left alone.
 # state: ok | busy (starting or stopping) | off (switched off, or not meant to run now) | failed (it crashed, keeps
 # crashing, or is enabled and not running). A service that is not installed is left out.
-# fix, only when failed: "start" (this script can start it) or "reboot" (the modem's software starts once per boot).
+# fix, only when failed: "start" (this script can start it) or "reboot" (the modem's software starts once per boot, and
+# starting mobile data without the phone service would start that one again too).
 # System units are started through polkit (50-omamobile-settings-services.rules: these units, start and reset-failed
 # only); sound runs in the user's own systemd. Every command runs under `timeout`.
 set -euo pipefail
@@ -57,6 +58,8 @@ look() { # MANAGER UNIT KIND
     inactive) if [[ $3 == always && $enabled == enabled && $cond == yes ]]; then state=failed; else state=off; fi ;;
   esac
 }
+# omamobile-sit-data requires omamobile-sitd, which may require omamobile-modem: only start it on top of a running sitd
+phone_up() { local state restarts; look system omamobile-sitd.service switched; [[ $state == ok ]]; }
 report() { # prints the list; $1 is an error text or empty
   local id manager unit fix kind list='' answered=''
   while read -r id manager unit fix kind; do
@@ -65,6 +68,7 @@ report() { # prints the list; $1 is an error text or empty
     answered=1
     [[ $state == missing ]] && continue
     [[ $state == failed ]] || fix=''
+    [[ $id != data || -z $fix ]] || phone_up || fix=reboot
     list+="${list:+,}{\"id\":\"$id\",\"state\":\"$state\",\"restarts\":$restarts,\"fix\":\"$fix\"}"
   done <<< "$table"
   [[ -n $answered ]] || fail "systemd did not answer"
@@ -75,6 +79,7 @@ if [[ $verb == start ]]; then
   row=$(awk -v id="$want" '$1 == id' <<< "$table")
   [[ -n $row ]] || fail "unknown service"
   read -r _ manager unit fix kind <<< "$row"
+  [[ $want != data ]] || phone_up || fix=reboot
   [[ $fix == start ]] || fail "this service only starts with the phone"
   look "$manager" "$unit" "$kind"
   if [[ $state == failed ]]; then

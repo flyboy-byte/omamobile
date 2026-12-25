@@ -66,6 +66,18 @@ unit bluetooth inactive dead 0 disabled; calls > /dev/null
 check "$(run start bluetooth)" "{\"services\":[$(s bluetooth off 0 '')],\"error\":\"it is not down\"}" "switched off stays off"
 check "$(calls)" "" "switched off is not started"
 
+# mobile data needs the phone service: with that one down, starting data would start it, and maybe the modem, again
+rm "$tmp"/u/*
+unit omamobile-sitd failed failed 0 enabled; unit omamobile-sit-data failed failed 0 enabled
+check "$(run get)" "{\"services\":[$(s phone failed 0 reboot),$(s data failed 0 reboot)]}" "data with the phone service down"
+check "$(run start data || true)" '{"error":"this service only starts with the phone"}' "data is not started without the phone service"
+check "$(calls)" "" "nothing is started without the phone service"
+unit omamobile-sitd active running 0 enabled
+check "$(run get)" "{\"services\":[$(s phone ok 0 ''),$(s data failed 0 start)]}" "data with the phone service up"
+check "$(run start data)" "{\"services\":[$(s phone ok 0 ''),$(s data ok 0 '')]}" "data starts on a running phone service"
+check "$(calls)" "$(printf 'system reset-failed omamobile-sit-data.service\nsystem start omamobile-sit-data.service')" "only data is started"
+rm "$tmp"/u/*
+
 # refusals
 unit omamobile-modem failed failed 0 enabled
 check "$(run start modem || true)" '{"error":"this service only starts with the phone"}' "modem"
@@ -74,4 +86,11 @@ check "$(run start || true)" '{"error":"usage: get | start ID"}' "no id"
 check "$(run stop bluetooth || true)" '{"error":"usage: get | start ID"}' "other verb"
 check "$(calls)" "" "refusals change nothing"
 check "$(DEAD=1 run get || true)" '{"error":"systemd did not answer"}' "no systemd"
+
+# the polkit rule: these four units, start and reset-failed only, for someone at the phone
+r=$src/vendor/polkit/50-omamobile-settings-services.rules
+grep -qF '/^(NetworkManager|wpa_supplicant|bluetooth|omamobile-sit-data)\.service$/.test(action.lookup("unit"))' "$r" &&
+  grep -qF '(action.lookup("verb") == "start" || action.lookup("verb") == "reset-failed")' "$r" &&
+  grep -qF 'subject.local && subject.active && subject.isInGroup("wheel")' "$r" ||
+  { echo "FAIL: polkit: the four units, start and reset-failed only, at the phone" >&2; exit 1; }
 echo "services backend: ok"
