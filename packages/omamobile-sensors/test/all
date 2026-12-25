@@ -142,6 +142,8 @@ assert len(sent(usf.REQ_STOP_SAMPLING)) == 1
 got.clear()
 be.start('accel')
 be.start_stream('accel_stream', 8_333_333)
+handles = [st[0] for st in tr.sim.active.values()]
+assert len(handles) == 2 and handles[0] == handles[1], 'the stream reads another sensor than the accelerometer'
 end = time.monotonic() + 0.3
 while time.monotonic() < end:
     be._drain(be.client.poll(0.01))
