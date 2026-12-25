@@ -2,6 +2,9 @@
 # call rings. The swipe that answers on the lock screen crosses the sensor on
 # some phones (the Pixel 7a), so answering started a fingerprint attempt.
 #
+# The display stays lit meanwhile too: a call lit it once, and the lock's own
+# timer blanked it again after 10 s, still ringing.
+#
 # omamobile-shell's call card asks again every second. Each request lasts 5 s,
 # so a card that dies can't leave the reader off; the PIN or password always
 # works.
@@ -94,7 +97,20 @@ diff --git i/shell/plugins/lock/Service.qml w/shell/plugins/lock/Service.qml
    // Detect resume both during an active attempt and during backoff.
    Timer {
      id: fingerprintSleepWatch
-@@ -933,6 +961,14 @@
+@@ -802,6 +830,12 @@
+         root.armBlankTimer(resumeMs)
+         return
+       }
++      // A ringing call keeps the display up: asked for again every second, and
++      // over by itself, as the reader's hold.
++      if (root.fingerprintHeld) {
++        root.armBlankTimer()
++        return
++      }
+       // Only a password check in flight should hold the display up. The
+       // fingerprint PAM stays armed for the whole lock, so gating on
+       // `authenticating` here would keep the panel lit until unlock.
+@@ -933,6 +967,14 @@
        return "ok"
      }
  
