@@ -302,6 +302,8 @@ for f in bin/omamobile-aoc-start vendor/systemd/system/omamobile-aoc.service \
 done
 [[ $(readlink "$tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-aoc.service") == ../omamobile-aoc.service \
    && -x $tmp/root/usr/bin/omamobile-aoc-start ]] || fail "the AoC starts at boot"
+grep -qE '^DTB_OVERLAYS="([^"]* )?aoc-core-test[ "]' device.conf || fail "the descriptor names the overlay that turns the AoC on"
+grep -qE '^depends=.*[( ]omamobile-sensors[ )]' PKGBUILD || fail "a phone that only updates gets the sensors package too"
 grep -qx 'blacklist aoc_core' "$mod/omamobile-aoc.conf" || fail "the AoC's modules load only behind the guard"
 for m in trusty_core trusty_log trusty_ipc trusty_virtio; do
   grep -qx "blacklist $m" "$mod/omamobile-fingerprint.conf" || fail "$m is loaded by omamobile-aoc-start only"
