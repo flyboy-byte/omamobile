@@ -217,6 +217,11 @@ grep -qx 'Requires=omamobile-modem.service' "$sitd/10-device-modem.conf" \
   || fail "sitd starts after the modem's unit and needs it"
 grep -q '^ExecStartPre=.*omamobile-modem-cp wait-online' "$sitd/20-cp-online.conf" \
   || fail "sitd waits for the modem to be online"
+grep -qx 'ConditionPathExists=/dev/umts_ipc0' "$tmp/root/usr/lib/systemd/system/omamobile-sit-data.service.d/20-cp-online.conf" \
+  || fail "the data fallback is skipped without a modem"
+sitconf=$tmp/root/usr/lib/omamobile/modem-sit.conf.d/50-lynx.conf
+grep -qx 'follow_screen = yes' "$sitconf" || fail "sitd tells the modem when the screen goes off"
+! grep -Eq '^(\[audio\]|card)' "$sitconf" || fail "call audio stays off until it is proven on the 7a"
 [[ -z $(find "$tmp/root/usr/lib/systemd/system" -path '*.wants/*' -name 'omamobile-*mod*' -o -path '*.wants/*' -name 'omamobile-sit*') ]] \
   || fail "the package enables neither the modem nor sitd"
 pass "the modem and SIT policies ship, and nothing starts the modem"

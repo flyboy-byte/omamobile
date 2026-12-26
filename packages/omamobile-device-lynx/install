@@ -48,6 +48,10 @@ for conf in 10-device-modem.conf 20-cp-online.conf; do
   install -Dm644 "vendor/systemd/system/omamobile-sitd.service.d/$conf" \
     "$destination/usr/lib/systemd/system/omamobile-sitd.service.d/$conf"
 done
+install -Dm644 vendor/systemd/system/omamobile-sit-data.service.d/20-cp-online.conf \
+  "$destination/usr/lib/systemd/system/omamobile-sit-data.service.d/20-cp-online.conf"
+install -Dm644 vendor/omamobile/modem-sit.conf.d/50-lynx.conf \
+  "$destination/usr/lib/omamobile/modem-sit.conf.d/50-lynx.conf"
 install -Dm755 bin/omamobile-lynx-display-start \
   "$destination/usr/bin/omamobile-lynx-display-start"
 install -Dm644 vendor/systemd/system/omamobile-lynx-display.service \
