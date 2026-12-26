@@ -61,7 +61,8 @@ for f in amss.bin m3.bin regdb.bin board-2.bin; do
   log "no $f (install it from the phone's vendor partition: tools/extract-vendor-firmware -d lynx)"
   exit 1
 done
-# One try per boot: a second power-up of a chip whose start failed is untested
+# One run per boot. The only second try is the one below, for a driver that gave
+# up on the chip; another power-up after any other failure is untested
 if [[ -e $tried ]]; then
   log "already tried this boot; reboot to try again"
   exit 1
