@@ -50,6 +50,9 @@ rm "$tmp"/u/*
 # one retry is not a crash loop, more are
 unit bluetooth activating auto-restart 1 enabled; check "$(run get)" "{\"services\":[$(s bluetooth busy 1 '')]}" "first retry"
 unit bluetooth activating auto-restart 4 enabled; check "$(run get)" "{\"services\":[$(s bluetooth failed 4 start)]}" "crash loop"
+# mobile data is started again for as long as there is no connection: that is no crash loop
+unit omamobile-sitd active running 0 enabled; unit omamobile-sit-data activating auto-restart 4 enabled
+check "$(run get)" "{\"services\":[$(s bluetooth failed 4 start),$(s phone ok 0 ''),$(s data busy 4 '')]}" "mobile data waits for a connection"; rm "$tmp"/u/omamobile-*
 
 # start: clears the counter first, and only for a service that is down
 check "$(run start bluetooth)" "{\"services\":[$(s bluetooth ok 0 '')]}" "start"

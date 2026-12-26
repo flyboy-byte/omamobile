@@ -53,8 +53,9 @@ look() { # MANAGER UNIT KIND
     active) state=ok ;;
     failed) state=failed ;;
     activating | deactivating | reloading)
-      # one retry can be a hiccup; more than one is a crash loop
-      if [[ $sub == auto-restart && $restarts -gt 1 ]]; then state=failed; else state=busy; fi ;;
+      # One retry can be a hiccup; more than one is a crash loop. Not so for mobile data, which gives up and is started
+      # again for as long as the network gives no connection.
+      if [[ $sub == auto-restart && $restarts -gt 1 && $3 == always ]]; then state=failed; else state=busy; fi ;;
     inactive) if [[ $3 == always && $enabled == enabled && $cond == yes ]]; then state=failed; else state=off; fi ;;
   esac
 }
