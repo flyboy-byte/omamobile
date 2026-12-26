@@ -94,6 +94,16 @@ on_bus || fail "the Wi-Fi chip didn't show up on PCIe"
 for m in qrtr_mhi ath11k_pci; do
   modprobe "$m" || fail "$m failed"
 done
+# modprobe returns 0 when the driver gave up on the chip. Rarely (1 of 175
+# starts seen) the chip doesn't answer the first firmware load. Loading the
+# driver again resets it, so it gets one more try.
+bound() { [[ -n $(compgen -G "$root/sys/bus/pci/drivers/ath11k_pci/*:*") ]]; }
+if ! bound; then
+  log "ath11k gave up on the chip; trying once more"
+  modprobe -r ath11k_pci || fail "ath11k_pci doesn't unload"
+  modprobe ath11k_pci || fail "ath11k_pci failed"
+  bound || fail "ath11k gave up on the chip twice (see dmesg)"
+fi
 
 for _ in $(seq 60); do
   for dev in "$root"/sys/class/net/*; do

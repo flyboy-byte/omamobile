@@ -362,7 +362,11 @@ echo "$1 $guard" >> "$r/calls"
 [[ $1 != "${FAIL_MODULE:-}" ]] || exit 1
 case $1 in
   pcie_gs201) [[ -n ${NO_CHIP:-} ]] || { mkdir -p "$r/sys/bus/pci/devices/1"; echo 0x1103 > "$r/sys/bus/pci/devices/1/device"; } ;;
-  ath11k_pci) mkdir -p "$r/sys/class/net/wlan0/device" "$r/drv/ath11k_pci"; ln -sfn "$r/drv/ath11k_pci" "$r/sys/class/net/wlan0/device/driver" ;;
+  ath11k_pci)
+    # GIVE_UP=n: the driver loads, and its first n probes fail
+    (($(grep -c '^ath11k_pci' "$r/calls") > ${GIVE_UP:-0})) || exit 0
+    mkdir -p "$r/sys/class/net/wlan0/device" "$r/drv/ath11k_pci" "$r/sys/bus/pci/drivers/ath11k_pci/0000:01:00.0"
+    ln -sfn "$r/drv/ath11k_pci" "$r/sys/class/net/wlan0/device/driver" ;;
 esac
 FAKE
 printf '#!/bin/bash\n' > "$w/bin/sleep"
@@ -411,6 +415,12 @@ wifi_phone; NO_CHIP=1 wifi_run 1 "didn't show up on PCIe"
 [[ ! -e $marker ]] || fail "a failure that returned leaves no marker"
 wifi_phone; FAIL_MODULE=pcie_gs201 wifi_run 1 "pcie_gs201 failed"
 [[ ! -e $marker ]] || fail "a module that failed leaves no marker"
+
+wifi_phone; GIVE_UP=1 wifi_run 0 "up: wlan0"
+[[ $(cut -d' ' -f1 "$w/phone/calls" | tr '\n' ' ') == "$order-r ath11k_pci " ]] || fail "a driver that gave up is loaded once more"
+! grep -q UNGUARDED "$w/phone/calls" || fail "the second try is behind the marker too"
+wifi_phone; GIVE_UP=2 wifi_run 1 "gave up on the chip twice"
+[[ $(grep -c '^ath11k_pci' "$w/phone/calls") == 2 && ! -e $marker ]] || fail "two tries, no more, and no marker"
 
 wifi_phone; mkdir -p "${marker%/*}"; echo "2026-12-24T00:00:00+00:00" > "$marker"
 wifi_run 0 "never finished"; untouched "after a hang"
