@@ -483,3 +483,20 @@ a Wi-Fi run's kernel had the Bluetooth node.
 | `vendor_boot` page size | 0x800, header v4 | [V] stock image header |
 | Panel | `sdc-s6e3fc5`, 1080x2400, on DECON0 and DSIM0 | [V] `exynos_drm.panel_name`, `dumpsys display`, stock dmesg |
 | Storage | 128 GB SK hynix UFS 3.1 | [V] `fastboot getvar` |
+
+## 2026-12-28: the modem on a 7a in daily testing
+
+One phone, one network, our own builds on top of `main`. Set up by
+`omamobile-modem` and `omamobile-modem-sit` with the lynx settings (#1615).
+
+- **Past the link stages of 2026-12-17:** M2.2 to M2.4, M3.3, M3.4 and M4.1
+  passed the same day. With a SIM the modem registers on LTE.
+- **Mobile data** works, and switches off and back on.
+- **Calls** ring and are answered. Sound in both directions needs a `[audio]`
+  card set by hand: the package ships call audio off. One first call was silent
+  on the far side, later ones weren't; the cause is unknown.
+- **Texts:** not tried.
+- **At boot** (`omamobile-modem-boot.target`): in about 28 starts over two days,
+  all but one start, which took three minutes, registered by themselves 73 to
+  250 s after power-on. Every one of those starts stopped cleanly.
+
