@@ -95,6 +95,18 @@ GYRO_XML = '''<node>
   </interface>
 </node>'''
 GYRO_IFACE = 'org.omamobile.SensorProxy.Gyro1'
+# Gestures the sensor hub detects by itself, also while the phone sleeps: a
+# detected one wakes it. The signal goes only to those who claimed it.
+GESTURE_XML = '''<node>
+  <interface name="org.omamobile.SensorProxy.Gestures1">
+    <method name="ClaimGesture"><arg name="gesture" type="s" direction="in"/></method>
+    <method name="ReleaseGesture"><arg name="gesture" type="s" direction="in"/></method>
+    <signal name="Gesture"><arg name="gesture" type="s"/></signal>
+    <property name="Gestures" type="as" access="read"/>
+  </interface>
+</node>'''
+GESTURE_PATH = PATH + '/Gestures'
+GESTURE_IFACE = 'org.omamobile.SensorProxy.Gestures1'
 GYRO_RECORD = struct.Struct('<QfffI')
 GYRO_MAX_RECORDS = 64            # per packet: 1536 bytes
 GYRO_DEFAULT_HZ = 200
@@ -210,6 +222,8 @@ class TestBackend:
     """Scripted readings, to exercise the D-Bus side without sensors."""
     has = {'accel': True, 'light': True, 'proximity': True, 'compass': True, 'gyro': True}
 
+    gestures = {'pickup': None}
+
     def __init__(self, report):
         self.report = report
         self.timers = {}
@@ -250,6 +264,18 @@ class TestBackend:
     def stop(self, kind):
         GLib.source_remove(self.timers.pop(kind))
 
+    def start_gesture(self, name):
+        def once():
+            del self.timers[name]
+            self.report(name, True)
+            return False
+        self.timers[name] = GLib.timeout_add(300, once)
+
+    def stop_gesture(self, name):
+        if name in self.timers:
+            GLib.source_remove(self.timers.pop(name))
+        print(f'test backend: {name} stopped', file=sys.stderr, flush=True)
+
     def _tick(self, kind):
         self.step += 1
         if kind == 'accel':
@@ -281,6 +307,9 @@ class Proxy:
                                            self._compass_get, None)
         gyro = Gio.DBusNodeInfo.new_for_xml(GYRO_XML).interfaces[0]
         bus.register_object_with_closures2(PATH + '/Gyro', gyro, self._gyro_call, self._gyro_get, None)
+        self.gestures = {name: set() for name in backend.gestures}   # gesture -> senders
+        gesture = Gio.DBusNodeInfo.new_for_xml(GESTURE_XML).interfaces[0]
+        bus.register_object_with_closures2(GESTURE_PATH, gesture, self._gesture_call, self._gesture_get, None)
         bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
                              '/org/freedesktop/DBus', None, Gio.DBusSignalFlags.NONE,
                              self._owner_changed)
@@ -325,6 +354,41 @@ class Proxy:
         else:
             self._release('compass', sender)
         invocation.return_value(None)
+
+    def _gesture_get(self, conn, sender, path, iface, prop):
+        return GLib.Variant('as', sorted(self.gestures))
+
+    def _gesture_call(self, conn, sender, path, iface, method, params, invocation):
+        (name,) = params.unpack()
+        if name not in self.gestures:
+            invocation.return_dbus_error('net.hadess.SensorProxy.Error.NoSensor', 'No such gesture')
+            return
+        if method == 'ReleaseGesture':
+            self._gesture_release(name, sender)
+        elif sender not in self.gestures[name]:
+            if not self.gestures[name]:
+                try:
+                    self.backend.start_gesture(name)
+                except Exception as e:  # noqa: BLE001 - the AoC refused: the claim fails
+                    invocation.return_dbus_error('net.hadess.SensorProxy.Error.Failed', f'{name}: {e}')
+                    return
+            self.gestures[name].add(sender)
+        invocation.return_value(None)
+
+    def _gesture_release(self, name, sender):
+        if sender in self.gestures[name]:
+            self.gestures[name].discard(sender)
+            if not self.gestures[name]:
+                self.backend.stop_gesture(name)
+
+    def _gesture_again(self, name):
+        if self.gestures[name]:
+            try:
+                self.backend.stop_gesture(name)     # a new claim may have started it meanwhile
+                self.backend.start_gesture(name)
+            except Exception as e:  # noqa: BLE001 - the AoC refused
+                print(f'{name}: {e}', file=sys.stderr, flush=True)
+        return False
 
     def _gyro_range(self):
         lo, hi = self.backend.stream_range('gyro') if self.backend.has.get('gyro') else (0, 0)
@@ -410,8 +474,16 @@ class Proxy:
             for kind in self.claims:
                 self._release(kind, name)
             self._gyro_release(name)
+            for gesture in self.gestures:
+                self._gesture_release(gesture, name)
 
     def report(self, kind, value):
+        if kind in self.gestures:
+            print(f'gesture: {kind}', file=sys.stderr, flush=True)
+            for sender in self.gestures[kind]:
+                self.bus.emit_signal(sender, GESTURE_PATH, GESTURE_IFACE, 'Gesture', GLib.Variant('(s)', (kind,)))
+            GLib.idle_add(self._gesture_again, kind)
+            return
         if kind == 'gyro':
             for client in list(self.gyro.values()):
                 if not client.send(value):
