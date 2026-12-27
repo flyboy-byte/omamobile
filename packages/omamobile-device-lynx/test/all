@@ -326,6 +326,7 @@ done
    && -x $tmp/root/usr/bin/omamobile-aoc-start ]] || fail "the AoC starts at boot"
 grep -qE '^DTB_OVERLAYS="([^"]* )?aoc-core-test[ "]' device.conf || fail "the descriptor names the overlay that turns the AoC on"
 grep -qE '^depends=.*[( ]omamobile-sensors[ )]' PKGBUILD || fail "a phone that only updates gets the sensors package too"
+grep -qE '^depends=.*[( ]omamobile-audio[ )]' PKGBUILD || fail "a phone that only updates gets omamobile-audio too: it keeps the amplifier driver from loading without its firmware"
 grep -qx 'blacklist aoc_core' "$mod/omamobile-aoc.conf" || fail "the AoC's modules load only behind the guard"
 for m in trusty_core trusty_log trusty_ipc trusty_virtio; do
   grep -qx "blacklist $m" "$mod/omamobile-fingerprint.conf" || fail "$m is loaded by omamobile-aoc-start only"
