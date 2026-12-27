@@ -107,6 +107,7 @@ GESTURE_XML = '''<node>
 </node>'''
 GESTURE_PATH = PATH + '/Gestures'
 GESTURE_IFACE = 'org.omamobile.SensorProxy.Gestures1'
+GESTURE_RETRY_S = 30             # after the hub refused to start a claimed gesture
 GYRO_RECORD = struct.Struct('<QfffI')
 GYRO_MAX_RECORDS = 64            # per packet: 1536 bytes
 GYRO_DEFAULT_HZ = 200
@@ -387,7 +388,8 @@ class Proxy:
                 self.backend.stop_gesture(name)     # a new claim may have started it meanwhile
                 self.backend.start_gesture(name)
             except Exception as e:  # noqa: BLE001 - the AoC refused
-                print(f'{name}: {e}', file=sys.stderr, flush=True)
+                print(f'{name}: {e}; trying again in 30 s', file=sys.stderr, flush=True)
+                GLib.timeout_add_seconds(GESTURE_RETRY_S, self._gesture_again, name)
         return False
 
     def _gyro_range(self):

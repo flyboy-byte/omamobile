@@ -251,6 +251,8 @@ if command -v dbus-run-session >/dev/null; then
   if grep -q FAILED "$tmp/gesture.txt"; then cat "$tmp/gesture.txt" "$tmp/gesture-proxy.log" >&2; fail "the pickup gesture"; fi
   [[ $(tail -n 1 "$tmp/gesture-proxy.log") == "test backend: pickup stopped" ]] || fail "the last claim's end stops the gesture"
   pass "the pickup gesture over D-Bus"
+  PYTHONPATH=lib python3 -B test/gesture_retry.py 2>/dev/null || fail "a gesture the hub refused is tried again"
+  pass "a gesture the hub refused is tried again"
 fi
 
 # gyroscope over D-Bus: an fd stream, the fastest claim sets the rate, and
