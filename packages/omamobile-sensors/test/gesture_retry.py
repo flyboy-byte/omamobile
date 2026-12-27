@@ -17,7 +17,7 @@ def start(name):
         raise RuntimeError('refused')
 
 
-proxy = types.SimpleNamespace(gestures={'pickup': {':1.1'}},
+proxy = types.SimpleNamespace(gestures={'pickup': {':1.1': 'its switch'}},
                               backend=types.SimpleNamespace(start_gesture=start, stop_gesture=lambda name: None))
 proxy._gesture_again = lambda name: sensor_proxy.Proxy._gesture_again(proxy, name)
 

@@ -40,6 +40,8 @@ it never stalls the proxy.
 """
 import argparse
 import math
+import os
+import pwd
 import signal
 import socket
 import struct
@@ -107,6 +109,9 @@ GESTURE_XML = '''<node>
 </node>'''
 GESTURE_PATH = PATH + '/Gestures'
 GESTURE_IFACE = 'org.omamobile.SensorProxy.Gestures1'
+# A claimed gesture wakes a sleeping phone, so the owner's switch decides, whoever asks: a file in the caller's
+# ~/.config/omamobile. A gesture without a switch here can't be claimed.
+GESTURE_SWITCH = {'pickup': 'pickup-wake'}
 GESTURE_RETRY_S = 30             # after the hub refused to start a claimed gesture
 GYRO_RECORD = struct.Struct('<QfffI')
 GYRO_MAX_RECORDS = 64            # per packet: 1536 bytes
@@ -308,7 +313,7 @@ class Proxy:
                                            self._compass_get, None)
         gyro = Gio.DBusNodeInfo.new_for_xml(GYRO_XML).interfaces[0]
         bus.register_object_with_closures2(PATH + '/Gyro', gyro, self._gyro_call, self._gyro_get, None)
-        self.gestures = {name: set() for name in backend.gestures}   # gesture -> senders
+        self.gestures = {name: {} for name in backend.gestures}   # gesture -> {sender: its switch file}
         gesture = Gio.DBusNodeInfo.new_for_xml(GESTURE_XML).interfaces[0]
         bus.register_object_with_closures2(GESTURE_PATH, gesture, self._gesture_call, self._gesture_get, None)
         bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
@@ -367,18 +372,32 @@ class Proxy:
         if method == 'ReleaseGesture':
             self._gesture_release(name, sender)
         elif sender not in self.gestures[name]:
+            switch = self._gesture_switch(name, sender)
+            if not switch or not os.path.exists(switch):
+                invocation.return_dbus_error('org.freedesktop.DBus.Error.AccessDenied', f'{name} is switched off')
+                return
             if not self.gestures[name]:
                 try:
                     self.backend.start_gesture(name)
                 except Exception as e:  # noqa: BLE001 - the AoC refused: the claim fails
                     invocation.return_dbus_error('net.hadess.SensorProxy.Error.Failed', f'{name}: {e}')
                     return
-            self.gestures[name].add(sender)
+            self.gestures[name][sender] = switch
         invocation.return_value(None)
+
+    def _gesture_switch(self, name, sender):
+        """The file that allows this gesture for the user behind a bus name, or None."""
+        try:
+            uid = self.bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                                     'GetConnectionUnixUser', GLib.Variant('(s)', (sender,)),
+                                     GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+            return os.path.join(pwd.getpwuid(uid).pw_dir, '.config/omamobile', GESTURE_SWITCH[name])
+        except (GLib.Error, KeyError):      # the caller left, or no such user or switch
+            return None
 
     def _gesture_release(self, name, sender):
         if sender in self.gestures[name]:
-            self.gestures[name].discard(sender)
+            del self.gestures[name][sender]
             if not self.gestures[name]:
                 self.backend.stop_gesture(name)
 
@@ -482,7 +501,10 @@ class Proxy:
     def report(self, kind, value):
         if kind in self.gestures:
             print(f'gesture: {kind}', file=sys.stderr, flush=True)
-            for sender in self.gestures[kind]:
+            for sender, switch in list(self.gestures[kind].items()):
+                if not os.path.exists(switch):      # switched off since the claim
+                    self._gesture_release(kind, sender)
+                    continue
                 self.bus.emit_signal(sender, GESTURE_PATH, GESTURE_IFACE, 'Gesture', GLib.Variant('(s)', (kind,)))
             GLib.idle_add(self._gesture_again, kind)
             return

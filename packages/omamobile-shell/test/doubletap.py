@@ -184,8 +184,8 @@ def picked_up(near, dpms):
 check("picked up while dark: wakes once", picked_up(False, "Off\n") == 1)
 check("picked up in a pocket: stays dark", picked_up(True, "Off\n") == 0)
 check("picked up while lit: nothing", picked_up(False, "On\n") == 0)
-with tempfile.TemporaryDirectory() as config:
-    os.environ["XDG_CONFIG_HOME"] = config
+with tempfile.TemporaryDirectory() as home:
+    os.environ["HOME"], config = home, home + "/.config"
     check("pick up to wake is off by default", not dt.pickup_wanted())
     os.makedirs(config + "/omamobile")
     open(config + "/omamobile/pickup-wake", "w").close()

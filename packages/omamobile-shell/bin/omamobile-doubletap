@@ -252,8 +252,8 @@ class Pickup:
 
 
 def pickup_wanted():
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return os.path.exists(config + "/omamobile/pickup-wake")
+    # the same file the sensor service looks at, which cannot see XDG_CONFIG_HOME
+    return os.path.exists(os.path.expanduser("~/.config/omamobile/pickup-wake"))
 
 
 def wake():

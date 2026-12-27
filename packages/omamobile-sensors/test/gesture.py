@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The pickup gesture over D-Bus: only who claimed it hears it, again and again, until the claim ends."""
+import os
 import sys
 
 from gi.repository import Gio, GLib
@@ -8,6 +9,7 @@ from gi.repository import Gio, GLib
 NAME = 'net.hadess.SensorProxy'
 PATH = '/net/hadess/SensorProxy/Gestures'
 IFACE = 'org.omamobile.SensorProxy.Gestures1'
+SWITCH = sys.argv[1]                 # the caller's ~/.config/omamobile/pickup-wake
 
 
 def connect():
@@ -40,6 +42,15 @@ try:
     sys.exit('an unknown gesture was accepted')
 except GLib.Error as e:
     assert 'NoSensor' in e.message, e.message
+try:
+    call(one, 'ClaimGesture', 'pickup')
+    sys.exit('claimed with the switch off')
+except GLib.Error as e:
+    assert 'AccessDenied' in e.message, e.message
+wait(700)
+assert not heard, 'heard with the switch off'
+os.makedirs(os.path.dirname(SWITCH))
+open(SWITCH, 'w').close()
 call(one, 'ClaimGesture', 'pickup')
 wait(1100)                           # the test backend detects one after 300 ms
 assert len(heard) >= 2 and set(heard) == {'pickup'}, heard
@@ -48,6 +59,12 @@ call(one, 'ReleaseGesture', 'pickup')
 n = len(heard)
 wait(700)
 assert len(heard) == n, 'heard after the release'
+call(one, 'ClaimGesture', 'pickup')
+os.remove(SWITCH)                    # switched off with a claim running: nobody hears the next one
+n = len(heard)
+wait(1100)
+assert len(heard) == n, 'heard after the switch went off'
+open(SWITCH, 'w').close()
 call(other, 'ClaimGesture', 'pickup')
 other.close_sync()                   # leaving the bus ends the claim too
 wait(700)
