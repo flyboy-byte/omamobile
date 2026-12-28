@@ -225,6 +225,12 @@ grep -qx 'follow_screen = yes' "$sitconf" || fail "sitd tells the modem when the
 ! grep -Eq '^(\[audio\]|card)' "$sitconf" || fail "call audio stays off until it is proven on the 7a"
 [[ $(readlink "$tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-modem-boot.target") == ../omamobile-modem-boot.target ]] \
   || fail "the modem boot target is enabled by a vendor wants link"
+if [[ -d ../omamobile-modem ]]; then
+  grep -qx 'WantedBy=multi-user.target' ../omamobile-modem/systemd/omamobile-modem-boot.target \
+    || fail "the link matches the target's own [Install]"
+  grep -qx 'ConditionPathExists=/usr/lib/omamobile-vendor/modem/root' ../omamobile-modem/systemd/omamobile-modem.service \
+    || fail "the modem is skipped on a phone that isn't provisioned"
+fi
 for n in omamobile-modem.service omamobile-modem-inhibit.service omamobile-sitd.service omamobile-sit-data.service omamobile-mmd.service; do
   [[ -z $(find "$tmp/root/usr/lib/systemd" -path '*.wants/*' -name "$n") ]] || fail "no wants link for $n is shipped (the target is the switch)"
 done
