@@ -417,7 +417,7 @@ wifi_phone; FAIL_MODULE=pcie_gs201 wifi_run 1 "pcie_gs201 failed"
 [[ ! -e $marker ]] || fail "a module that failed leaves no marker"
 
 wifi_phone; GIVE_UP=1 wifi_run 0 "up: wlan0"
-[[ $(cut -d' ' -f1 "$w/phone/calls" | tr '\n' ' ') == "$order-r ath11k_pci " ]] || fail "a driver that gave up is loaded once more"
+[[ $(cut -d' ' -f1 "$w/phone/calls" | tr '\n' ' ') == "$order-r -r pwrseq_qcom_wcn pci_pwrctrl_pwrseq qrtr_mhi ath11k_pci " ]] || fail "a driver that gave up gets the chip switched off and on"
 ! grep -q UNGUARDED "$w/phone/calls" || fail "the second try is behind the marker too"
 wifi_phone; GIVE_UP=2 wifi_run 1 "gave up on the chip twice"
 [[ $(grep -c '^ath11k_pci' "$w/phone/calls") == 2 && ! -e $marker ]] || fail "two tries, no more, and no marker"

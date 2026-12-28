@@ -62,7 +62,7 @@ for f in amss.bin m3.bin regdb.bin board-2.bin; do
   exit 1
 done
 # One run per boot. The only second try is the one below, for a driver that gave
-# up on the chip; another power-up after any other failure is untested
+# up on the chip; a second try after any other failure is untested
 if [[ -e $tried ]]; then
   log "already tried this boot; reboot to try again"
   exit 1
@@ -95,14 +95,36 @@ on_bus || fail "the Wi-Fi chip didn't show up on PCIe"
 for m in qrtr_mhi ath11k_pci; do
   modprobe "$m" || fail "$m failed"
 done
-# modprobe returns 0 when the driver gave up on the chip. Rarely (1 of 175
-# starts seen) the chip doesn't answer the first firmware load. Loading the
-# driver again resets it, so it gets one more try.
+# The second try below. The chip is switched fully off and on: it shares its
+# power sequence with Bluetooth, so both drivers and the PCIe controller let go
+power_cycle() {
+  local pcie=$root/sys/bus/platform/drivers/gs201-pcie bt=$root/sys/bus/serial/drivers/hci_uart_qca d m
+  local -a uarts=()
+  modprobe -r ath11k_pci qrtr_mhi || fail "ath11k_pci doesn't unload"
+  [[ ! -e $pcie/14520000.pcie ]] || echo 14520000.pcie > "$pcie/unbind"
+  for d in "$bt"/serial*; do
+    [[ -e $d ]] || continue
+    uarts+=("${d##*/}")
+    echo "${d##*/}" > "$bt/unbind"
+  done
+  modprobe -r pci_pwrctrl_pwrseq pwrseq_qcom_wcn || log "the power sequence doesn't unload"
+  sleep 1
+  for m in pwrseq_qcom_wcn pci_pwrctrl_pwrseq; do modprobe "$m" || fail "$m failed"; done
+  [[ ! -e $pcie/bind ]] || echo 14520000.pcie > "$pcie/bind"
+  # Bluetooth binds again with its power sequence; if not, ask for it
+  for d in "${uarts[@]}"; do [[ -e $bt/$d ]] || echo "$d" > "$bt/bind" 2>/dev/null; done
+  for _ in $(seq 40); do on_bus && break; sleep 0.25; done
+  on_bus || fail "the Wi-Fi chip didn't come back on PCIe"
+  for m in qrtr_mhi ath11k_pci; do modprobe "$m" || fail "$m failed"; done
+}
+# modprobe returns 0 when the driver gave up on the chip: it didn't answer the
+# first firmware load, as on the first start after installing packages. Loading
+# the driver again doesn't help. And only one failed try fits: each leaves part
+# of the DMA pool taken
 bound() { [[ -n $(compgen -G "$root/sys/bus/pci/drivers/ath11k_pci/*:*") ]]; }
 if ! bound; then
-  log "ath11k gave up on the chip; trying once more"
-  modprobe -r ath11k_pci || fail "ath11k_pci doesn't unload"
-  modprobe ath11k_pci || fail "ath11k_pci failed"
+  log "ath11k gave up on the chip; switching it off and on"
+  power_cycle
   bound || fail "ath11k gave up on the chip twice (see dmesg)"
 fi
 
