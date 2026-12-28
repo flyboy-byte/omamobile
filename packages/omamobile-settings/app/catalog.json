@@ -25,6 +25,13 @@
         "page": "accessibility"
       },
       {
+        "id": "apps",
+        "title": "Apps",
+        "detail": "Installed apps, open them, package and version",
+        "icon": "system",
+        "page": "apps"
+      },
+      {
         "id": "services",
         "title": "Services",
         "detail": "What runs behind Wi-Fi, Bluetooth, sound and cellular",
@@ -77,6 +84,10 @@
   },
   "accessibility": {
     "title": "Accessibility",
+    "rows": []
+  },
+  "apps": {
+    "title": "Apps",
     "rows": []
   },
   "services": {
