@@ -51,7 +51,7 @@ diff --git i/shell/plugins/lock/Service.qml w/shell/plugins/lock/Service.qml
 +  function releaseFingerprint() {
 +    if (!fingerprintHeld) return
 +    fingerprintHeld = false
-+    if (lockRequested && fingerprintConfigured && !fingerprintAuthenticating) armFingerprintRetry(FingerprintModel.MATCH_RETRY_MS)
++    if (lockRequested && fingerprintConfigured && !fingerprintAuthenticating) armFingerprintRetry(Math.max(FingerprintModel.MATCH_RETRY_MS, fingerprintRetryDueMs - Date.now()))
 +  }
 +
    // An attempt already running is left to finish under its own timeouts, so
