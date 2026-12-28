@@ -19,12 +19,13 @@ import threading
 import time
 
 PERIOD = 0.25    # s between questions
-TIMEOUT = 0.25   # s for each step of an answer
+TIMEOUT = 0.25   # s for a whole answer
 FRESH = 1.0      # s an "unlocked" stays good for
 
 
 def ask(path, timeout=TIMEOUT):
     """True or False as the compositor at path says, None if nothing listens there."""
+    end = time.monotonic() + timeout
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(timeout)
         try:
@@ -34,6 +35,7 @@ def ask(path, timeout=TIMEOUT):
         s.sendall(b'j/locked')
         data = b''
         while len(data) < 4096:
+            s.settimeout(max(end - time.monotonic(), 0.001))    # for the whole answer
             chunk = s.recv(4096)
             if not chunk:
                 break
