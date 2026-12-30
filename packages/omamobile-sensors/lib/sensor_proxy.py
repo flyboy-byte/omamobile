@@ -47,6 +47,8 @@ records go on after the unlock.
 """
 import argparse
 import math
+import os
+import pwd
 import signal
 import socket
 import struct
@@ -103,6 +105,22 @@ STREAM_XML = '''<node>
     <property name="TimestampClock" type="s" access="read"/>
   </interface>
 </node>'''
+# Gestures the sensor hub detects by itself, also while the phone sleeps: a
+# detected one wakes it. The signal goes only to those who claimed it.
+GESTURE_XML = '''<node>
+  <interface name="org.omamobile.SensorProxy.Gestures1">
+    <method name="ClaimGesture"><arg name="gesture" type="s" direction="in"/></method>
+    <method name="ReleaseGesture"><arg name="gesture" type="s" direction="in"/></method>
+    <signal name="Gesture"><arg name="gesture" type="s"/></signal>
+    <property name="Gestures" type="as" access="read"/>
+  </interface>
+</node>'''
+GESTURE_PATH = PATH + '/Gestures'
+GESTURE_IFACE = 'org.omamobile.SensorProxy.Gestures1'
+# A claimed gesture wakes a sleeping phone, so the owner's switch decides, whoever asks: a file in the caller's
+# ~/.config/omamobile. A gesture without a switch here can't be claimed.
+GESTURE_SWITCH = {'pickup': 'pickup-wake'}
+GESTURE_RETRY_S = 30             # after the hub refused to start a claimed gesture
 # stream -> (object path below PATH, interface, the sensor's name in its members)
 STREAMS = {
     'gyro': ('/Gyro', 'org.omamobile.SensorProxy.Gyro1', 'Gyroscope'),
@@ -225,6 +243,8 @@ class TestBackend:
     has = {'accel': True, 'light': True, 'proximity': True, 'compass': True, 'gyro': True,
            'accel_stream': True}
 
+    gestures = {'pickup': None}
+
     def __init__(self, report):
         self.report = report
         self.timers = {}
@@ -265,6 +285,18 @@ class TestBackend:
     def stop(self, kind):
         GLib.source_remove(self.timers.pop(kind))
 
+    def start_gesture(self, name):
+        def once():
+            del self.timers[name]
+            self.report(name, True)
+            return False
+        self.timers[name] = GLib.timeout_add(300, once)
+
+    def stop_gesture(self, name):
+        if name in self.timers:
+            GLib.source_remove(self.timers.pop(name))
+        print(f'test backend: {name} stopped', file=sys.stderr, flush=True)
+
     def _tick(self, kind):
         self.step += 1
         if kind == 'accel':
@@ -296,6 +328,9 @@ class Proxy:
         bus.register_object_with_closures2(PATH, info, self._call, self._get, None)
         bus.register_object_with_closures2(PATH + '/Compass', compass, self._compass_call,
                                            self._compass_get, None)
+        self.gestures = {name: {} for name in backend.gestures}   # gesture -> {sender: its switch file}
+        gesture = Gio.DBusNodeInfo.new_for_xml(GESTURE_XML).interfaces[0]
+        bus.register_object_with_closures2(GESTURE_PATH, gesture, self._gesture_call, self._gesture_get, None)
         self.stream_of = {}      # interface -> stream
         for kind, (path, iface, sensor) in STREAMS.items():
             self.stream_of[iface] = kind
@@ -345,6 +380,56 @@ class Proxy:
         else:
             self._release('compass', sender)
         invocation.return_value(None)
+
+    def _gesture_get(self, conn, sender, path, iface, prop):
+        return GLib.Variant('as', sorted(self.gestures))
+
+    def _gesture_call(self, conn, sender, path, iface, method, params, invocation):
+        (name,) = params.unpack()
+        if name not in self.gestures:
+            invocation.return_dbus_error('net.hadess.SensorProxy.Error.NoSensor', 'No such gesture')
+            return
+        if method == 'ReleaseGesture':
+            self._gesture_release(name, sender)
+        elif sender not in self.gestures[name]:
+            switch = self._gesture_switch(name, sender)
+            if not switch or not os.path.exists(switch):
+                invocation.return_dbus_error('org.freedesktop.DBus.Error.AccessDenied', f'{name} is switched off')
+                return
+            if not self.gestures[name]:
+                try:
+                    self.backend.start_gesture(name)
+                except Exception as e:  # noqa: BLE001 - the AoC refused: the claim fails
+                    invocation.return_dbus_error('net.hadess.SensorProxy.Error.Failed', f'{name}: {e}')
+                    return
+            self.gestures[name][sender] = switch
+        invocation.return_value(None)
+
+    def _gesture_switch(self, name, sender):
+        """The file that allows this gesture for the user behind a bus name, or None."""
+        try:
+            uid = self.bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                                     'GetConnectionUnixUser', GLib.Variant('(s)', (sender,)),
+                                     GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+            return os.path.join(pwd.getpwuid(uid).pw_dir, '.config/omamobile', GESTURE_SWITCH[name])
+        except (GLib.Error, KeyError):      # the caller left, or no such user or switch
+            return None
+
+    def _gesture_release(self, name, sender):
+        if sender in self.gestures[name]:
+            del self.gestures[name][sender]
+            if not self.gestures[name]:
+                self.backend.stop_gesture(name)
+
+    def _gesture_again(self, name):
+        if self.gestures[name]:
+            try:
+                self.backend.stop_gesture(name)     # a new claim may have started it meanwhile
+                self.backend.start_gesture(name)
+            except Exception as e:  # noqa: BLE001 - the AoC refused
+                print(f'{name}: {e}; trying again in 30 s', file=sys.stderr, flush=True)
+                GLib.timeout_add_seconds(GESTURE_RETRY_S, self._gesture_again, name)
+        return False
 
     def _stream_range(self, kind):
         lo, hi = self.backend.stream_range(kind) if self.backend.has.get(kind) else (0, 0)
@@ -458,8 +543,19 @@ class Proxy:
                 self._release(kind, name)
             for kind in STREAMS:
                 self._stream_release(kind, name)
+            for gesture in self.gestures:
+                self._gesture_release(gesture, name)
 
     def report(self, kind, value):
+        if kind in self.gestures:
+            print(f'gesture: {kind}', file=sys.stderr, flush=True)
+            for sender, switch in list(self.gestures[kind].items()):
+                if not os.path.exists(switch):      # switched off since the claim
+                    self._gesture_release(kind, sender)
+                    continue
+                self.bus.emit_signal(sender, GESTURE_PATH, GESTURE_IFACE, 'Gesture', GLib.Variant('(s)', (kind,)))
+            GLib.idle_add(self._gesture_again, kind)
+            return
         if kind in STREAMS:
             if not self.lock.open:
                 return

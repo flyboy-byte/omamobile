@@ -18,6 +18,25 @@ It provides and conflicts with `iio-sensor-proxy`, whose daemon would take
 the same bus name. `monitor-sensor` (from iio-sensor-proxy's source) works
 against it.
 
+## Gestures (`org.omamobile.SensorProxy.Gestures1`)
+
+Gestures the AoC detects by itself, also while the phone sleeps; one that is
+claimed wakes it. Object `/net/hadess/SensorProxy/Gestures` on
+`net.hadess.SensorProxy` (system bus):
+
+| Member | |
+|---|---|
+| `ClaimGesture(s gesture)` | starts the detector, if this is its first claim. Refused (`AccessDenied`) while the gesture's switch is off |
+| `ReleaseGesture(s gesture)` | ends this bus name's claim; so does leaving the bus |
+| `Gesture(s gesture)` | signal, only to those who claimed it, each time it is seen |
+| `Gestures` as | property: what this phone's AoC offers of `pickup` and `double-twist` |
+
+The switch is a file in the caller's home, `~/.config/omamobile/pickup-wake` for
+`pickup`, and it decides for every program. Taking it away ends the claims the
+next time the gesture is seen.
+
+`omamobile-doubletap` (omamobile-shell) uses `pickup` to wake the screen.
+
 ## Gyroscope stream (`org.omamobile.SensorProxy.Gyro1`)
 
 For the camera's video stabilisation: every gyroscope sample, at up to
