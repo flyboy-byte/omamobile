@@ -361,6 +361,7 @@ r=$OMAMOBILE_ROOT
 echo "$1 $guard" >> "$r/calls"
 [[ $1 != "${FAIL_MODULE:-}" ]] || exit 1
 case $1 in
+  pci_pwrctrl_pwrseq) [[ -z ${LOSE_BT:-} ]] || (($(grep -c "^pci_pwrctrl_pwrseq" "$r/calls") < 2)) || rm -rf "$r/sys/bus/serial/drivers/hci_uart_qca/serial0-0" ;;
   pcie_gs201) [[ -n ${NO_CHIP:-} ]] || { mkdir -p "$r/sys/bus/pci/devices/1"; echo 0x1103 > "$r/sys/bus/pci/devices/1/device"; } ;;
   ath11k_pci)
     # GIVE_UP=n: the driver loads, and its first n probes fail
@@ -380,6 +381,8 @@ wifi_phone() {
   printf 'okay\0' | tee "$dt/soc@0/pcie@14520000/status" > "$dt/reserved-memory/wifi-dma-pool/status"
   printf '\0\0\0\x42' | tee "$dt/soc@0/pcie@14520000/memory-region" > "$dt/reserved-memory/wifi-dma-pool/phandle"; : > "$r/calls"
   echo "Services : 60" > "$r/sys/bus/platform/devices/181d0000.aoc/services"
+  local pcie=$r/sys/bus/platform/drivers/gs201-pcie bt=$r/sys/bus/serial/drivers/hci_uart_qca
+  mkdir -p "$pcie/14520000.pcie" "$bt/serial0-0"; touch "$pcie/bind" "$pcie/unbind" "$bt/bind" "$bt/unbind"
   for f in amss m3 regdb board-2; do echo x > "$r/usr/lib/firmware/updates/ath11k/WCN6855/hw2.1/$f.bin"; done
 }
 # wifi_run WANT-STATUS WANT-TEXT [ARGS]: the script's exit and what it says
@@ -419,6 +422,12 @@ wifi_phone; FAIL_MODULE=pcie_gs201 wifi_run 1 "pcie_gs201 failed"
 wifi_phone; GIVE_UP=1 wifi_run 0 "up: wlan0"
 [[ $(cut -d' ' -f1 "$w/phone/calls" | tr '\n' ' ') == "$order-r -r pwrseq_qcom_wcn pci_pwrctrl_pwrseq qrtr_mhi ath11k_pci " ]] || fail "a driver that gave up gets the chip switched off and on"
 ! grep -q UNGUARDED "$w/phone/calls" || fail "the second try is behind the marker too"
+drv=$w/phone/sys/bus
+[[ $(cat "$drv/platform/drivers/gs201-pcie/unbind" "$drv/platform/drivers/gs201-pcie/bind" "$drv/serial/drivers/hci_uart_qca/unbind" | tr '\n' ' ') == "14520000.pcie 14520000.pcie serial0-0 " ]] \
+  || fail "the controller and Bluetooth let go of the chip, and the controller takes it back"
+# Bluetooth's device stays gone and can't be bound again
+wifi_phone; rm "$drv/serial/drivers/hci_uart_qca/bind"; mkdir "$drv/serial/drivers/hci_uart_qca/bind"
+GIVE_UP=1 LOSE_BT=1 wifi_run 0 "Bluetooth didn't bind again (serial0-0)"
 wifi_phone; GIVE_UP=2 wifi_run 1 "gave up on the chip twice"
 [[ $(grep -c '^ath11k_pci' "$w/phone/calls") == 2 && ! -e $marker ]] || fail "two tries, no more, and no marker"
 

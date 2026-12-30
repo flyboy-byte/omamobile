@@ -112,7 +112,9 @@ power_cycle() {
   for m in pwrseq_qcom_wcn pci_pwrctrl_pwrseq; do modprobe "$m" || fail "$m failed"; done
   [[ ! -e $pcie/bind ]] || echo 14520000.pcie > "$pcie/bind"
   # Bluetooth binds again with its power sequence; if not, ask for it
-  for d in "${uarts[@]}"; do [[ -e $bt/$d ]] || echo "$d" > "$bt/bind" 2>/dev/null; done
+  for d in "${uarts[@]}"; do
+    [[ -e $bt/$d ]] || echo "$d" > "$bt/bind" 2>/dev/null || log "Bluetooth didn't bind again ($d)"
+  done
   for _ in $(seq 40); do on_bus && break; sleep 0.25; done
   on_bus || fail "the Wi-Fi chip didn't come back on PCIe"
   for m in qrtr_mhi ath11k_pci; do modprobe "$m" || fail "$m failed"; done
