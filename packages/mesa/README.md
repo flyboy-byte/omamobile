@@ -19,6 +19,7 @@ driver bails out on an unknown model, and PanVK returns
 | `0005-*` | Upstream G715 model entry, variant 4; the model entry alone is insufficient |
 | `0006-*` | Upstream CSF NOP payload/type prerequisite |
 | `0007-*` through `0010-*` | Upstream architecture 11 XML, shared build, Gallium and PanVK support |
+| `0011-panvk-do-not-crash-without-modifier-info.patch` | PanVK crashed on creating a multisampled-render-to-single-sampled image with a DRM format modifier; the check is in Mesa 26.3.0 |
 | `UPSTREAM.md` | Merge request text for upstream Mesa |
 | `.SRCINFO` | `makepkg --printsrcinfo` output |
 
