@@ -1005,7 +1005,7 @@ open(path, "wb").write(packed)
 PY
 fi
 # The gs201 phones' media deltas
-if [[ $DEVICE == cheetah || $DEVICE == panther ]]; then
+if [[ $DEVICE == cheetah || $DEVICE == panther || $DEVICE == lynx ]]; then
   # The media deltas: comma-separated integers, the first the word count
   # (vendor mixer_paths.xml "speaker-post"; Google's cs35l41 driver parses them)
   for f in top bottom; do
