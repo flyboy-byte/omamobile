@@ -68,3 +68,4 @@ open(SWITCH, 'w').close()
 call(other, 'ClaimGesture', 'pickup')
 other.close_sync()                   # leaving the bus ends the claim too
 wait(700)
+call(one, 'ReleaseGesture', 'pickup')   # the last claim: released here, not by exiting just before the proxy is killed
