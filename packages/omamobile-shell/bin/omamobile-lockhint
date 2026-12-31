@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""omamobile-lockhint: tell logind when the screen is locked.
+
+The shell locks with Hyprland's session lock and nothing set logind's
+LockedHint, so programs that go quiet on it never did: behind the lock screen,
+with the panel off, they kept working. Hyprland has no event for its session
+lock, so this asks its request socket (j/locked) every PERIOD seconds and
+calls SetLockedHint when the answer changes. A user service.
+
+No clear answer says nothing: an app must not be stopped on a guess."""
+import glob
+import json
+import os
+import socket
+import subprocess
+import time
+
+PERIOD = 2.0
+
+
+def ask(path):
+    """True or False as the compositor at path says, None without a clear answer."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1)
+            s.connect(path)
+            s.sendall(b'j/locked')
+            data = b''
+            while chunk := s.recv(4096):
+                data += chunk
+            said = json.loads(data)['locked']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return said if isinstance(said, bool) else None
+
+
+def locked(runtime):
+    """This session's compositor, else whichever answers; None if none does."""
+    signature = os.environ.get('HYPRLAND_INSTANCE_SIGNATURE')
+    paths = glob.glob(os.path.join(runtime, 'hypr', signature or '*', '.socket.sock'))
+    answers = [a for a in map(ask, paths) if a is not None]
+    return any(answers) if answers else None
+
+
+def tell(value):
+    return subprocess.run(['busctl', '--system', 'call', 'org.freedesktop.login1',
+                           '/org/freedesktop/login1/session/auto', 'org.freedesktop.login1.Session',
+                           'SetLockedHint', 'b', 'true' if value else 'false']).returncode == 0
+
+
+def step(runtime, said):
+    """Tells logind if the answer changed; returns what logind was last told."""
+    now = locked(runtime)
+    if now is None or now == said or not tell(now):
+        return said
+    return now
+
+
+def main():
+    runtime = os.environ['XDG_RUNTIME_DIR']
+    said = None
+    while True:
+        said = step(runtime, said)
+        time.sleep(PERIOD)
+
+
+if __name__ == '__main__':
+    main()
