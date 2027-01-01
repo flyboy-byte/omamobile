@@ -267,7 +267,7 @@ if command -v dbus-run-session >/dev/null; then
     PYTHONPATH=lib python3 -c "import pwd, sys, types, sensor_proxy
 home = sys.argv[-1]; pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=home)
 sys.argv[1:] = [\"--backend\", \"test\", \"--session\"]; sensor_proxy.main()" "$1/gesture-home" 2> "$1/gesture-proxy.log" & p=$!
-    sleep 1; python3 test/gesture.py "$1/gesture-home/.config/omamobile/pickup-wake" > "$1/gesture.txt" 2>&1 || echo FAILED >> "$1/gesture.txt"
+    gdbus wait --session --timeout 20 net.hadess.SensorProxy; python3 test/gesture.py "$1/gesture-home/.config/omamobile/pickup-wake" > "$1/gesture.txt" 2>&1 || echo FAILED >> "$1/gesture.txt"
     # The script left with a claim running: the proxy stops detecting once it sees that, and writes no more. (While
     # claimed it stops and starts again every 300 ms, so the last line alone does not tell.)
     sleep 1; n=$(wc -l < "$1/gesture-proxy.log"); sleep 1
