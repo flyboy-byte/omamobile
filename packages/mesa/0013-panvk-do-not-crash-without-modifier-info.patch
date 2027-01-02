@@ -1,4 +1,5 @@
-panvk: don't crash on a modifier image query without the modifier info
+From: Logan Night <96597232+flyboy-byte@users.noreply.github.com>
+Subject: [PATCH] panvk: don't crash on a modifier image query without the modifier info
 
 panvk's own panvk_CreateImage asks
 panvk_GetPhysicalDeviceImageFormatProperties2 about a
@@ -9,6 +10,7 @@ does.
 
 Drop this once the package is on Mesa 26.3.0 or newer.
 ---
+diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/panvk_physical_device.c
 --- a/src/panfrost/vulkan/panvk_physical_device.c
 +++ b/src/panfrost/vulkan/panvk_physical_device.c
 @@ -1171,6 +1171,8 @@
